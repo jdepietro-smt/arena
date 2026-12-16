@@ -1,9 +1,14 @@
+import './arena-deint.js'
+
 /**
  * Start a WHEP (WebRTC-HTTP Egress Protocol) connection to a mediamtx stream.
  * Returns the RTCPeerConnection; call pc.close() to stop.
  *
  * url  - full WHEP endpoint, e.g. http://host:8889/Golf_Channel/whep
  * videoEl - <video> element to attach the incoming stream to
+ *
+ * Interlaced video (1080i from Arena Link) is deinterlaced in the browser (arena-deint.js), which switches on by
+ * itself when it sees combing; without it anything moving looks smeared.
  */
 export async function startWhep(url, videoEl) {
   const pc = new RTCPeerConnection({
@@ -13,12 +18,16 @@ export async function startWhep(url, videoEl) {
   pc.addTransceiver('video', { direction: 'recvonly' })
   pc.addTransceiver('audio', { direction: 'recvonly' })
 
-  pc.ontrack = ({ streams }) => {
-    if (streams[0] && videoEl.srcObject !== streams[0]) {
-      videoEl.srcObject = streams[0]
-      videoEl.play().catch(() => {})
-    }
+  let dein = null
+  pc.ontrack = ({ track, streams }) => {
+    if (track.kind !== 'video' || !streams[0] || dein) return
+    const D = typeof window !== 'undefined' && window.ArenaDeint
+    dein = D ? D.wrap(streams[0], { mode: 'auto' }) : { stream: streams[0], stop() {} }
+    videoEl.srcObject = dein.stream
+    videoEl.play().catch(() => {})
   }
+  const close = pc.close.bind(pc)
+  pc.close = () => { if (dein) dein.stop(); close() }
 
   const offer = await pc.createOffer()
   await pc.setLocalDescription(offer)
