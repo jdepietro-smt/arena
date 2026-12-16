@@ -74,6 +74,7 @@ NGINX
   if nginx -t 2>/dev/null; then
     if systemctl is-active --quiet nginx; then systemctl reload nginx; else nginx -s reload 2>/dev/null || true; fi
     HTTPS_URL="https://$IP:8443"
+    if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 8443/tcp >/dev/null; echo "ufw: opened 8443/tcp"; fi
   else
     rm -f /etc/nginx/sites-enabled/arenahub-https
     echo "(could not add HTTPS for ArenaHub; nginx refused the change, so it was left out)"
