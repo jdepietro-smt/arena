@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
 
+    # Arena Portal accounts — set by use-portal.sh. When both are set, people
+    # sign in with their Portal account and their ArenaHub role comes from
+    # their ArenaHub permissions there (see services/portal_auth.py).
+    PORTAL_URL: str = ""
+    PORTAL_APP_KEY: str = ""
+
     # Database
     DATABASE_URL: str = "sqlite:///./arena.db"
 
