@@ -43,8 +43,22 @@ def check_and_record(key: str, max_requests: int, window_s: float) -> float | No
     return None
 
 
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def client_ip(request: Request) -> str:
+    """The browser's address. Behind the HTTPS front (nginx on this server, see use-portal.sh) every request
+    comes from loopback, so the address nginx passes on is used instead; it is trusted from loopback only."""
+    host = request.client.host if request.client else "unknown"
+    if host in _LOOPBACK:
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[-1].strip() or host
+    return host
+
+
 def _client_key(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return client_ip(request)
 
 
 def rate_limit(max_requests: int, window_s: float, scope: str):

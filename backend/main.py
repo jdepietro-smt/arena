@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from contextlib import asynccontextmanager
 import os
 
@@ -20,7 +20,7 @@ from .services.external_source import get_external_sources
 from .services.hls_generator import get_hls_generator
 from .services.qc_monitor import get_qc_monitor
 from .services.mediamtx import get_client
-from .services.rate_limiter import check_and_record
+from .services.rate_limiter import check_and_record, client_ip
 from .routers import (
     streams, routes, recordings, stats, users, hls_proxy, whep_proxy,
     multiview, external_sources, alerts, redundancy, settings as settings_router,
@@ -146,8 +146,8 @@ _GLOBAL_RATE_WINDOW_S = 60.0
 
 @app.middleware("http")
 async def _global_rate_limit(request, call_next):
-    client_ip = request.client.host if request.client else "unknown"
-    retry_after = check_and_record(f"global:{client_ip}", _GLOBAL_RATE_LIMIT, _GLOBAL_RATE_WINDOW_S)
+    ip = client_ip(request)
+    retry_after = check_and_record(f"global:{ip}", _GLOBAL_RATE_LIMIT, _GLOBAL_RATE_WINDOW_S)
     if retry_after is not None:
         wait_s = int(retry_after) + 1
         return JSONResponse(
@@ -156,6 +156,36 @@ async def _global_rate_limit(request, call_next):
             headers={"Retry-After": str(wait_s)},
         )
     return await call_next(request)
+
+def _https_front() -> str:
+    if settings.HTTPS_URL:
+        return settings.HTTPS_URL.rstrip("/")
+    if settings.PORTAL_URL and os.path.exists("/etc/nginx/sites-enabled/arenahub-https"):
+        return f"https://{settings.SERVER_IP}:8443"
+    return ""
+
+
+HTTPS_FRONT = _https_front()
+
+
+# Portal passwords must not cross the network in the clear. With the HTTPS front in place, a browser that opens the
+# plain :8001 address from elsewhere is sent to the HTTPS one, and a sign-in sent over it is refused. Requests that
+# come through the front (from loopback, marked https) and tools on this server itself are not touched.
+@app.middleware("http")
+async def _plain_http_guard(request, call_next):
+    if HTTPS_FRONT and request.headers.get("x-forwarded-proto") != "https":
+        host = request.client.host if request.client else ""
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            if request.url.path == "/api/auth/token":
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": f"Sign in at {HTTPS_FRONT} — this address would send your password unencrypted."},
+                )
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                q = f"?{request.url.query}" if request.url.query else ""
+                return RedirectResponse(f"{HTTPS_FRONT}{request.url.path}{q}", status_code=307)
+    return await call_next(request)
+
 
 # API routers
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])

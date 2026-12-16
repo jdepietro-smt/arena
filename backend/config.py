@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # their ArenaHub permissions there (see services/portal_auth.py).
     PORTAL_URL: str = ""
     PORTAL_APP_KEY: str = ""
+    # ArenaHub's HTTPS address. Blank: https://SERVER_IP:8443 when use-portal.sh has put the HTTPS front in place.
+    # With one, browsers that open the plain :8001 address are sent there, and signing in over it is refused.
+    HTTPS_URL: str = ""
 
     # Database
     DATABASE_URL: str = "sqlite:///./arena.db"

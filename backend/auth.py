@@ -15,6 +15,7 @@ from .models import Token, TokenData, User, UserCreate, UserRead, UserRole
 import secrets
 
 from .services import login_limiter, portal_auth
+from .services.rate_limiter import client_ip as rate_limiter_client_ip
 
 # ---------------------------------------------------------------------------
 # Password hashing
@@ -226,7 +227,7 @@ async def login_for_access_token(
     session: Session = Depends(get_session),
 ) -> Token:
     """OAuth2-compatible token endpoint. Exchange username + password for JWT."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = rate_limiter_client_ip(request)
 
     remaining = login_limiter.seconds_until_unlocked(client_ip)
     if remaining is not None:
