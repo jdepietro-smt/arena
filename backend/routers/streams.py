@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlmodel import Session, select
 
 from ..auth import get_current_active_user
@@ -60,11 +60,20 @@ def _mediamtx_to_stream_info(path: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _preview_urls(path_name: str) -> dict[str, str]:
+# Port of the HTTPS front that use-portal.sh puts in front of ArenaHub (nginx, X-Forwarded-Proto: https).
+HTTPS_PORT = 8443
+
+
+def _preview_urls(path_name: str, request: Request | None = None) -> dict[str, str]:
     ip = settings.SERVER_IP
+    # Seen over HTTPS: hand out the HTTPS watch link, so following it never sends a sign-in in the clear.
+    if request is not None and request.headers.get("x-forwarded-proto") == "https":
+        watch_base = f"https://{ip}:{HTTPS_PORT}"
+    else:
+        watch_base = f"http://{ip}:{settings.ARENA_PORT}"
     return {
         "hls_url": f"/api/hls/{path_name}/index.m3u8",
-        "webrtc_url": f"http://{ip}:{settings.ARENA_PORT}/watch/{path_name}",
+        "webrtc_url": f"{watch_base}/watch/{path_name}",
         "srt_url": f"srt://{ip}:{settings.MEDIAMTX_SRT_PORT}?streamid=read:{path_name}",
     }
 
@@ -79,6 +88,7 @@ async def list_streams(
     session: Session = Depends(get_session),
     _user: User = Depends(get_current_active_user),
     client: MediaMTXClient = Depends(get_client),
+    request: Request = None,  # None when called directly (the ops assistant)
 ) -> list[dict[str, Any]]:
     """
     Return all MediaMTX paths enriched with DB preset metadata, live stats,
@@ -136,7 +146,7 @@ async def list_streams(
             if preset
             else None
         )
-        info["preview_urls"] = _preview_urls(path_name)
+        info["preview_urls"] = _preview_urls(path_name, request)
         streams.append(info)
 
     return streams
@@ -224,6 +234,7 @@ async def delete_preset(
 @router.get("/{path_name}", summary="Single stream detail with connections")
 async def get_stream(
     path_name: str,
+    request: Request,
     _user: User = Depends(get_current_active_user),
     client: MediaMTXClient = Depends(get_client),
 ) -> dict[str, Any]:
@@ -258,13 +269,14 @@ async def get_stream(
 
     info = _mediamtx_to_stream_info(raw)
     info["connections"] = filtered_connections
-    info["preview_urls"] = _preview_urls(path_name)
+    info["preview_urls"] = _preview_urls(path_name, request)
     return info
 
 
 @router.get("/{path_name}/preview-url", summary="Playback URLs for a stream")
 async def stream_preview_url(
     path_name: str,
+    request: Request,
     _user: User = Depends(get_current_active_user),
 ) -> dict[str, str]:
     """
@@ -274,7 +286,7 @@ async def stream_preview_url(
     HLS:    http://{SERVER_IP}:8888/{path}/index.m3u8
     SRT:    srt://{SERVER_IP}:{SRT_PORT}?streamid=read:{path}
     """
-    return _preview_urls(path_name)
+    return _preview_urls(path_name, request)
 
 
 # ---------------------------------------------------------------------------

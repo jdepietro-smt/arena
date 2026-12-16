@@ -160,6 +160,18 @@ def test_preview_url_shape(client, auth_headers, fake_client):
     assert body["hls_url"] == "/api/hls/cam1/index.m3u8"
     assert "srt://" in body["srt_url"]
     assert "streamid=read:cam1" in body["srt_url"]
+    assert body["webrtc_url"].startswith("http://")
+
+
+def test_preview_url_follows_https(client, auth_headers, fake_client):
+    """Opened through the HTTPS front (nginx on 8443), the watch link is HTTPS too."""
+    auth, _ = auth_headers(UserRole.viewer, username="viewer1")
+
+    resp = client.get("/api/streams/cam1/preview-url", headers={**auth, "X-Forwarded-Proto": "https"})
+
+    assert resp.status_code == 200
+    assert resp.json()["webrtc_url"].startswith("https://")
+    assert ":8443/watch/cam1" in resp.json()["webrtc_url"]
 
 
 def test_create_list_delete_preset(client, auth_headers, fake_client):
